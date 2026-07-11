@@ -55,6 +55,40 @@ type message = { headers : (string * string) list, parts : part list }
 - `serialize` uses a fixed boundary string; headers are not preserved verbatim
   (this is a known simplification — a full MIME serialiser is out of scope).
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+parses a raw `multipart/mixed` message, inspects its headers and parts,
+serializes it back, and re-parses the round trip (output is byte-identical
+under MLton and Poly/ML):
+
+```
+Email demo
+headers:
+  From: alice@example.com
+  To: bob@example.com
+  Subject: Weekly report
+  Content-Type: multipart/mixed; boundary=XYZ
+parts: 2
+  [text/plain] Hi Bob, the report is attached.
+  [text/html] <p>Hi Bob, the report is attached.</p>
+
+re-serialized message:
+Content-Type: multipart/mixed; boundary=simple
+
+--simple
+Content-Type: text/plain
+
+Hi Bob, the report is attached.
+--simple
+Content-Type: text/html
+
+<p>Hi Bob, the report is attached.</p>
+--simple--
+
+round-trip part count = 2
+```
+
 ## Installing with smlpkg
 
 ```sh
