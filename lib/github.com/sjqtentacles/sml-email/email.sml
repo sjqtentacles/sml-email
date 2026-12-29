@@ -1,7 +1,10 @@
 structure Email :> EMAIL =
 struct
-  type part    = { headers : (string * string) list, ctype : string, body : string }
+  type part    = { ctype : string, body : string }
   type message = { headers : (string * string) list, parts : part list }
+
+  type fullPart    = { headers : (string * string) list, ctype : string, body : string }
+  type fullMessage = { headers : (string * string) list, parts : fullPart list }
 
   fun isWsp c = c = #" " orelse c = #"\t"
 
@@ -110,7 +113,7 @@ struct
 
   (* ---- parsing ---- *)
 
-  fun parseMultipart s =
+  fun parseFull s : fullMessage =
     let
       val n = String.size s
       val (topHeaders, bodyStart) = parseHeaders s (0, n)
@@ -175,9 +178,18 @@ struct
         | SOME (_, ct) =>
             (case List.find isBoundary (#2 (parseContentType ct)) of
                NONE => []
-             | SOME (_, boundary) => parseParts boundary)
+             | SOME (_, boundary) =>
+                 (* a boundary cannot end in a space (RFC 2046 5.1.1) *)
+                 parseParts (Substring.string (Substring.dropr isWsp (Substring.full boundary))))
     in
       { headers = topHeaders, parts = parts }
+    end
+
+  fun parseMultipart s : message =
+    let val { headers, parts } = parseFull s
+    in
+      { headers = headers,
+        parts = List.map (fn { ctype, body, ... } => { ctype = ctype, body = body }) parts }
     end
 
   (* ---- serialising ---- *)
@@ -195,7 +207,7 @@ struct
       else "\"" ^ String.translate esc v ^ "\""
     end
 
-  fun serialize ({ headers, parts } : message) =
+  fun serializeFull ({ headers, parts } : fullMessage) =
     let
       (* CRLF if a body has a CR, so that one ending in CR is not misread. *)
       val nl =
@@ -243,4 +255,9 @@ struct
       ^ String.concat (List.map (fn t => "--" ^ bnd ^ nl ^ t ^ nl) texts)
       ^ "--" ^ bnd ^ "--" ^ nl
     end
+
+  fun serialize ({ headers, parts } : message) =
+    serializeFull
+      { headers = headers,
+        parts = List.map (fn { ctype, body } => { headers = [], ctype = ctype, body = body }) parts }
 end

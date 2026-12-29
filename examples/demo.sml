@@ -29,7 +29,7 @@ val () = print "Email demo\n"
 val () = print "headers:\n"
 val () = List.app (fn (k, v) => print ("  " ^ k ^ ": " ^ v ^ "\n")) (#headers msg)
 val () = print ("parts: " ^ Int.toString (List.length (#parts msg)) ^ "\n")
-val () = List.app (fn { ctype, body, ... } => print ("  [" ^ ctype ^ "] " ^ body ^ "\n")) (#parts msg)
+val () = List.app (fn { ctype, body } => print ("  [" ^ ctype ^ "] " ^ body ^ "\n")) (#parts msg)
 
 val reserialized = E.serialize msg
 val () = print "\nre-serialized message:\n"

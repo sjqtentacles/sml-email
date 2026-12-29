@@ -32,7 +32,7 @@ fun run () = let
   fun ctypes (m : E.message) = List.map #ctype (#parts m)
   fun headerLines hs = List.map (fn (n, v) => n ^ "=" ^ v) hs
   fun topLines (m : E.message) = headerLines (#headers m)
-  fun partLines (m : E.message) = List.map (headerLines o #headers) (#parts m)
+  fun partLines (m : E.fullMessage) = List.map (headerLines o #headers) (#parts m)
 
   val () = section "folded headers"
   val () = checkStringList "boundary on a continuation line" (["x"],
@@ -53,6 +53,7 @@ fun run () = let
   val () = checkStringList "quoted with a space" (["x"], withBoundary "; boundary=\"a b\"" "a b")
   val () = checkStringList "quoted with a semicolon" (["x"], withBoundary "; boundary=\"a;b\"" "a;b")
   val () = checkStringList "quoted with an escape" (["x"], withBoundary "; boundary=\"a\\b\"" "ab")
+  val () = checkStringList "quoted with a trailing space" (["x"], withBoundary "; boundary=\"sep \"" "sep")
   val () = checkStringList "upper-case name" (["x"], withBoundary "; BOUNDARY=sep" "sep")
   val () = checkStringList "spaces around it" (["x"], withBoundary " ;  boundary=sep ; a=b" "sep")
   val () = checkStringList "unquoted with '='" (["x"], withBoundary ";boundary=--=_P" "--=_P")
@@ -80,7 +81,7 @@ fun run () = let
   val () = checkStringList "trailing blank lines" (["A\r\n\r\n"], crlfBodies "A\r\n\r\n")
 
   val () = section "serialize keeps the message"
-  val full = E.parseMultipart
+  val full = E.parseFull
     "Subject: x\n\
     \Content-Type: Multipart/Related; type=\"text/html\"; boundary=sep; start=a\n\
     \To: y\n\
@@ -105,8 +106,16 @@ fun run () = let
      \Content-Transfer-Encoding: base64\n\
      \\n\
      \JVBERi0=\n\
-     \--simple--\n", E.serialize full)
-  fun part b : E.part = { headers = [], ctype = "text/plain", body = b }
+     \--simple--\n", E.serializeFull full)
+  val () = checkStringList "parseFull inverts serializeFull"
+             (List.hd (partLines full), List.hd (partLines (E.parseFull (E.serializeFull full))))
+  val simple = E.parseMultipart (E.serializeFull full)
+  val () = checkStringList "parseMultipart gives the same ctypes and bodies"
+             (["application/pdf", "JVBERi0="], ctypes simple @ bodies simple)
+  val () = checkStringList "serialize keeps the message headers"
+             (["Subject=x", "Content-Type=Multipart/Related; type=\"text/html\"; start=a; boundary=simple", "To=y"],
+              topLines (E.parseMultipart (E.serialize simple)))
+  fun part b : E.part = { ctype = "text/plain", body = b }
   fun again bs = bodies (E.parseMultipart (E.serialize { headers = [], parts = List.map part bs }))
   fun roundTrips name bs = checkStringList name (bs, again bs)
   val () = roundTrips "body with a --simple line" ["a\n--simple\nb"]
@@ -120,12 +129,18 @@ fun run () = let
                 { headers = [("Content-Type", "text/plain"), ("A", "b")], parts = [part "x"] })))
 
   val () = section "serialize cannot be made to inject headers"
-  val evil = E.parseMultipart (E.serialize
+  val evilFull = E.parseFull (E.serializeFull
     { headers = [("A\nX-Evil", "1\r\nX-Evil: 2")],
       parts = [{ headers = [("B", "1\nX-Evil: 3")], ctype = "text/plain\nX-Evil: 1", body = "b" }] })
+  val evil = E.parseMultipart (E.serialize
+    { headers = [("A\nX-Evil", "1\r\nX-Evil: 2")],
+      parts = [{ ctype = "text/plain\nX-Evil: 1", body = "b" }] })
   val () = checkStringList "message headers"
              (["AX-Evil=1X-Evil: 2", "Content-Type=multipart/mixed; boundary=simple"], topLines evil)
-  val () = checkStringList "part headers" (["B=1X-Evil: 3"], List.hd (partLines evil))
+  val () = checkStringList "part headers" (["B=1X-Evil: 3"], List.hd (partLines evilFull))
+  val () = checkStringList "serializeFull: message headers and ctype"
+             (topLines evil @ ctypes evil,
+              headerLines (#headers evilFull) @ List.map #ctype (#parts evilFull))
   val () = checkStringList "ctype" (["text/plainX-Evil: 1"], ctypes evil)
   val () = checkStringList "body" (["b"], bodies evil)
 in Harness.run () end end

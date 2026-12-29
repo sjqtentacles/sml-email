@@ -22,7 +22,7 @@ val raw = String.concat [
 ]
 
 val msg : Email.message = Email.parseMultipart raw
-val parts = #parts msg          (* [{ headers = [], ctype = "text/plain", body = "Hello, world!" }] *)
+val parts = #parts msg          (* [{ ctype = "text/plain", body = "Hello, world!" }] *)
 val hdrs  = #headers msg        (* [("MIME-Version","1.0"), ("Content-Type","multipart/mixed; boundary=\"sep\"")] *)
 
 (* Serialise back to MIME text *)
@@ -32,12 +32,20 @@ val out : string = Email.serialize msg
 ## Types
 
 ```sml
-type part    = { headers : (string * string) list, ctype : string, body : string }
+type part    = { ctype : string, body : string }
 type message = { headers : (string * string) list, parts : part list }
+
+type fullPart    = { headers : (string * string) list, ctype : string, body : string }
+type fullMessage = { headers : (string * string) list, parts : fullPart list }
 ```
 
 A part's `Content-Type` value is in `ctype` (`"text/plain"` if it has none);
-its `headers` are all the others, in order.
+the `headers` of a `fullPart` are all the others, in order.
+
+`parseMultipart` and `serialize` work on `message` and drop part headers other
+than `Content-Type`. To write a parsed message back without losing, for example,
+a `Content-Transfer-Encoding`, use `parseFull : string -> fullMessage` and
+`serializeFull : fullMessage -> string`.
 
 ## What is parsed
 
@@ -49,7 +57,8 @@ its `headers` are all the others, in order.
 
 ## What is serialised
 
-- All message headers and all part headers, with CR and LF removed from them
+- All message headers and, with `serializeFull`, all part headers, with CR and
+  LF removed from them
 - A `multipart/*` `Content-Type` keeps its subtype and other parameters, but its
   boundary is replaced by `simple`, or `simple1`, `simple2`, ... if a part
   contains such a line; any other `Content-Type` becomes `multipart/mixed`
