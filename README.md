@@ -34,14 +34,35 @@ val out : string = Email.serialize msg
 ```sml
 type part    = { ctype : string, body : string }
 type message = { headers : (string * string) list, parts : part list }
+
+type fullPart    = { headers : (string * string) list, ctype : string, body : string }
+type fullMessage = { headers : (string * string) list, parts : fullPart list }
 ```
+
+A part's `Content-Type` value is in `ctype` (`"text/plain"` if it has none);
+the `headers` of a `fullPart` are all the others, in order.
+
+`parseMultipart` and `serialize` work on `message` and drop part headers other
+than `Content-Type`. To write a parsed message back without losing, for example,
+a `Content-Transfer-Encoding`, use `parseFull : string -> fullMessage` and
+`serializeFull : fullMessage -> string`.
 
 ## What is parsed
 
-- Top-level MIME headers (key: value)
-- `Content-Type` boundary parameter detection
+- Top-level MIME headers (key: value), with folded headers unfolded
+- `Content-Type` boundary parameter detection: any letter case, quoted or not
 - Per-part headers and body extraction for `multipart/*` messages
-- CRLF and LF line endings
+- CRLF and LF line endings; part bodies are returned byte for byte, so a body
+  from a CRLF message keeps its CRLFs
+
+## What is serialised
+
+- All message headers and, with `serializeFull`, all part headers, with CR and
+  LF removed from them
+- A `multipart/*` `Content-Type` keeps its subtype and other parameters, but its
+  boundary is replaced by `simple`, or `simple1`, `simple2`, ... if a part
+  contains such a line; any other `Content-Type` becomes `multipart/mixed`
+- Lines end in LF, or in CRLF when some body contains a CR
 
 ## Known limitations
 
@@ -50,10 +71,8 @@ type message = { headers : (string * string) list, parts : part list }
   is returned as a raw `body` string.
 - **No content-transfer-encoding decoding**: base64, quoted-printable, etc. are
   returned as-is in the `body` field.
-- **No header folding**: multi-line (folded) headers are not unfolded; each line
-  is treated as a separate header.
-- `serialize` uses a fixed boundary string; headers are not preserved verbatim
-  (this is a known simplification — a full MIME serialiser is out of scope).
+- Text before the first boundary and after the last one is dropped, and
+  `serialize` does not fold long headers.
 
 ## Example
 
@@ -74,6 +93,9 @@ parts: 2
   [text/html] <p>Hi Bob, the report is attached.</p>
 
 re-serialized message:
+From: alice@example.com
+To: bob@example.com
+Subject: Weekly report
 Content-Type: multipart/mixed; boundary=simple
 
 --simple
